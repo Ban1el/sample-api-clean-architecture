@@ -2,30 +2,34 @@
 using SampleApi.Application.Interfaces.Repositories;
 using SampleApi.Application.Interfaces.Services;
 using SampleApi.Application.Results;
-using SampleApi.Domain.Entities;
+using SampleApi.Domain.Entities.Identity;
 
 namespace SampleApi.Application.Services;
 
 public class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
+    private readonly IPasswordHasher _passwordHasher;
 
-    public UserService(IUserRepository userRepository)
+    public UserService(
+        IUserRepository userRepository,
+        IPasswordHasher passwordHasher)
     {
         _userRepository = userRepository;
+        _passwordHasher = passwordHasher;
     }
 
     public async Task<ServiceResult<int>> CreateAsync(CreateUserDto dto)
     {
         try
         {
-            var user = new User(
-                dto.Username,
-                createdById: null
-            );
+            if (string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 8)
+                return ServiceResult<int>.Fail("Password must be at least 8 characters.");
+
+            var passwordHash = _passwordHasher.HashPassword(dto.Password);
+            var user = new User(dto.Username, passwordHash, createdById: null);
 
             var userId = await _userRepository.CreateAsync(user);
-
             return ServiceResult<int>.Ok(userId);
         }
         catch (ArgumentException ex)
@@ -63,8 +67,8 @@ public class UserService : IUserService
     }
 
     public async Task<ServiceResult<bool>> UpdateAsync(
-    int id,
-    UpdateUserDto dto)
+        int id,
+        UpdateUserDto dto)
     {
         try
         {
