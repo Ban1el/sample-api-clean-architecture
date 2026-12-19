@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using SampleApi.Api.Attributes;
 using SampleApi.Application.DTOs.Users;
 using SampleApi.Application.Interfaces.Services;
@@ -6,6 +7,7 @@ using SampleApi.Contracts.Responses;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class UserController : ControllerBase
 {
     private readonly IUserService _userService;
