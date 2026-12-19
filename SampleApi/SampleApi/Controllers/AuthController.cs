@@ -41,6 +41,14 @@ public class AuthController : ControllerBase
         });
     }
 
+    [AllowAnonymous]
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto dto, CancellationToken ct)
+    {
+        await _authService.RequestTemporaryPasswordAsync(dto, ct);
+        return Ok(new { message = "If the account exists, a temporary password has been sent to its email." });
+    }
+
     [HttpPost("refresh")]
     [AllowAnonymous]
     public async Task<IActionResult> Refresh(RefreshTokenRequestDto dto)

@@ -20,4 +20,5 @@ namespace SampleApi.Application.DTOs
     public record ActionTokenIssuedDto(string ActionToken, string Purpose, DateTimeOffset ExpiresAt);
 
     public record ConsumeActionTokenRequestDto(string ActionToken, string Purpose);
+    public sealed record ForgotPasswordRequestDto(string Username);
 }

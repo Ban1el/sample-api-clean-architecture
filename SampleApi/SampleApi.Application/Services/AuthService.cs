@@ -1,4 +1,5 @@
-﻿using SampleApi.Application.DTOs;
+﻿using System.Security.Cryptography;
+using SampleApi.Application.DTOs;
 using SampleApi.Application.Interfaces.Repositories;
 using SampleApi.Application.Interfaces.Services;
 using SampleApi.Application.Results;
@@ -9,25 +10,29 @@ namespace SampleApi.Application.Services;
 public class AuthService : IAuthService
 {
     private const int RefreshTokenDays = 7;
+    private const int TemporaryPasswordLength = 14;
 
     private readonly IUserRepository _userRepository;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly IActionTokenRepository _actionTokenRepository;
     private readonly ITokenService _tokenService;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IEmailSender _emailSender;
 
     public AuthService(
         IUserRepository userRepository,
         IRefreshTokenRepository refreshTokenRepository,
         IActionTokenRepository actionTokenRepository,
         ITokenService tokenService,
-        IPasswordHasher passwordHasher)
+        IPasswordHasher passwordHasher,
+        IEmailSender emailSender)
     {
         _userRepository = userRepository;
         _refreshTokenRepository = refreshTokenRepository;
         _actionTokenRepository = actionTokenRepository;
         _tokenService = tokenService;
         _passwordHasher = passwordHasher;
+        _emailSender = emailSender;
     }
 
     public async Task<ServiceResult<AuthTokensDto>> LoginAsync(LoginRequestDto dto)
@@ -127,6 +132,53 @@ public class AuthService : IAuthService
             return ServiceResult<bool>.Fail("Action token is invalid, expired, or already used.");
 
         return ServiceResult<bool>.Ok(true);
+    }
+
+    public async Task<ServiceResult<bool>> RequestTemporaryPasswordAsync(
+        ForgotPasswordRequestDto dto,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Username))
+            return ServiceResult<bool>.Fail("Username is required.");
+
+        var normalizedUsername = dto.Username.Trim();
+        var user = await _userRepository.GetByUsernameAsync(normalizedUsername);
+
+        // Return Ok even if missing or lacking an email to prevent account enumeration.
+        if (user is null || string.IsNullOrWhiteSpace(user.Email))
+            return ServiceResult<bool>.Ok(true);
+
+        var tempPassword = GenerateTemporaryPassword(TemporaryPasswordLength);
+        var newPasswordHash = _passwordHasher.HashPassword(tempPassword);
+
+        var subject = "Your Temporary Password";
+        var body = $"""
+            Hello {user.Username},
+
+            A temporary password has been generated for your account:
+            {tempPassword}
+
+            Sign in and change your password immediately.
+            """;
+
+        // Send email first so SMTP failures do not lock the user out with an undelivered password.
+        await _emailSender.SendEmailAsync(user.Email, subject, body, ct);
+
+        user.UpdatePasswordHash(newPasswordHash);
+
+        var updated = await _userRepository.UpdateAsync(user);
+        if (!updated)
+            return ServiceResult<bool>.Fail("Failed to update user password.");
+
+        await _refreshTokenRepository.RevokeAllForUserAsync(user.Id, DateTimeOffset.UtcNow);
+
+        return ServiceResult<bool>.Ok(true);
+    }
+
+    private static string GenerateTemporaryPassword(int length)
+    {
+        const string allowedChars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*";
+        return RandomNumberGenerator.GetString(allowedChars, length);
     }
 
     private async Task<AuthTokensDto> IssueTokenPairAsync(int userId, string username, DateTimeOffset now)
