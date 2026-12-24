@@ -1,94 +1,65 @@
 ﻿using Dapper;
-using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using SampleApi.Application.Interfaces.Repositories;
 using SampleApi.Domain.Entities.Identity;
+using SampleApi.Infrastructure.Common;
 using SampleApi.Infrastructure.Configurations;
-using System.Data;
 
 namespace SampleApi.Infrastructure.Repositories;
 
-public class UserRepository : IUserRepository
+public sealed class UserRepository(IOptions<DatabaseOptions> options)
+    : BaseRepository(options), IUserRepository
 {
-    private readonly string _connectionString;
-
-    public UserRepository(IOptions<DatabaseOptions> options)
+    private static class Procs
     {
-        _connectionString = options.Value.DefaultConnection;
-
-        if (string.IsNullOrWhiteSpace(_connectionString))
-            throw new InvalidOperationException(
-                "Database connection string is missing."
-            );
+        public const string Insert = "[identity].[User_Insert]";
+        public const string Delete = "[identity].[User_Delete]";
+        public const string SelectById = "[identity].[User_SelectById]";
+        public const string SelectByUsername = "[identity].[User_SelectByUsername]";
+        public const string Update = "[identity].[User_Update]";
     }
 
-    public async Task<int> CreateAsync(User user)
-    {
-        await using var connection = new SqlConnection(_connectionString);
+    public Task<int> CreateAsync(User user, CancellationToken ct = default) =>
+        ExecuteScalarProcAsync<int>(
+            Procs.Insert,
+            new { user.Username, user.PasswordHash, user.CreatedById },
+            ct);
 
-        return await connection.ExecuteScalarAsync<int>(
-            "[identity].[User_Insert]",
-            new
-            {
-                user.Username,
-                user.PasswordHash,
-                user.CreatedById
-            },
-            commandType: CommandType.StoredProcedure
-        );
-    }
+    public async Task<bool> DeleteAsync(int id, CancellationToken ct = default) =>
+        await ExecuteProcAsync(Procs.Delete, new { Id = id }, ct) > 0;
 
-    public async Task<bool> DeleteAsync(int id)
-    {
-        await using var connection = new SqlConnection(_connectionString);
+    public Task<User?> GetByIdAsync(int id, CancellationToken ct = default) =>
+        QuerySingleOrDefaultProcAsync<User>(Procs.SelectById, new { Id = id }, ct);
 
-        var affectedRows = await connection.ExecuteAsync(
-            "[identity].[User_Delete]",
-            new { Id = id },
-            commandType: CommandType.StoredProcedure
-        );
+    public Task<User?> GetByUsernameAsync(string username, CancellationToken ct = default) =>
+        QuerySingleOrDefaultProcAsync<User>(Procs.SelectByUsername, new { Username = username }, ct);
 
-        return affectedRows > 0;
-    }
+    public async Task<bool> UpdateAsync(User user, CancellationToken ct = default) =>
+        await ExecuteProcAsync(
+            Procs.Update,
+            new { user.Id, user.Username, user.PasswordHash, user.UpdatedById },
+            ct) > 0;
 
-    public async Task<User?> GetByIdAsync(int id)
-    {
-        await using var connection = new SqlConnection(_connectionString);
+    // Example multi-step atomic operation (e.g., insert user + audit log)
+    public Task<int> CreateWithAuditAsync(User user, string action, CancellationToken ct = default) =>
+        ExecuteInTransactionAsync(async (connection, transaction, token) =>
+        {
+            var userId = await connection.ExecuteScalarAsync<int>(
+                new CommandDefinition(
+                    Procs.Insert,
+                    new { user.Username, user.PasswordHash, user.CreatedById },
+                    transaction: transaction,
+                    commandType: System.Data.CommandType.StoredProcedure,
+                    cancellationToken: token));
 
-        return await connection.QuerySingleOrDefaultAsync<User>(
-            "[identity].[User_SelectById]",
-            new { Id = id },
-            commandType: CommandType.StoredProcedure
-        );
-    }
+            await connection.ExecuteAsync(
+                new CommandDefinition(
+                    "[identity].[AuditLog_Insert]",
+                    new { UserId = userId, Action = action, CreatedById = user.CreatedById },
+                    transaction: transaction,
+                    commandType: System.Data.CommandType.StoredProcedure,
+                    cancellationToken: token));
 
-    public async Task<User?> GetByUsernameAsync(string username)
-    {
-        await using var connection = new SqlConnection(_connectionString);
-
-        return await connection.QuerySingleOrDefaultAsync<User>(
-            "[identity].[User_SelectByUsername]",
-            new { Username = username },
-            commandType: CommandType.StoredProcedure
-        );
-    }
-
-    public async Task<bool> UpdateAsync(User user)
-    {
-        await using var connection = new SqlConnection(_connectionString);
-
-        var affectedRows = await connection.ExecuteAsync(
-            "[identity].[User_Update]",
-            new
-            {
-                user.Id,
-                user.Username,
-                user.PasswordHash,
-                user.UpdatedById
-            },
-            commandType: CommandType.StoredProcedure
-        );
-
-        return affectedRows > 0;
-    }
+            return userId;
+        }, ct);
 }

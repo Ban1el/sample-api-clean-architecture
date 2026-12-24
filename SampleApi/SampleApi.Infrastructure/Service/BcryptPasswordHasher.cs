@@ -1,26 +1,30 @@
 ﻿using SampleApi.Application.Interfaces.Services;
 
-namespace SampleApi.Infrastructure.Service
+namespace SampleApi.Infrastructure.Services;
+
+public sealed class BcryptPasswordHasher : IPasswordHasher
 {
-    public class BcryptPasswordHasher : IPasswordHasher
+    private const int WorkFactor = 12;
+
+    public string HashPassword(string plainTextPassword)
     {
-        private const int WorkFactor = 12;
+        ArgumentException.ThrowIfNullOrWhiteSpace(plainTextPassword);
 
-        public string HashPassword(string plainTextPassword)
+        return BCrypt.Net.BCrypt.HashPassword(plainTextPassword, workFactor: WorkFactor);
+    }
+
+    public bool VerifyPassword(string plainTextPassword, string passwordHash)
+    {
+        if (string.IsNullOrWhiteSpace(plainTextPassword) || string.IsNullOrWhiteSpace(passwordHash))
+            return false;
+
+        try
         {
-            return BCrypt.Net.BCrypt.HashPassword(plainTextPassword, workFactor: WorkFactor);
+            return BCrypt.Net.BCrypt.Verify(plainTextPassword, passwordHash);
         }
-
-        public bool VerifyPassword(string plainTextPassword, string passwordHash)
+        catch (BCrypt.Net.SaltParseException)
         {
-            try
-            {
-                return BCrypt.Net.BCrypt.Verify(plainTextPassword, passwordHash);
-            }
-            catch (BCrypt.Net.SaltParseException)
-            {
-                return false;
-            }
+            return false;
         }
     }
 }

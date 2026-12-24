@@ -1,29 +1,17 @@
+using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
-using SampleApi.Application.Interfaces.Repositories;
-using SampleApi.Application.Interfaces.Services;
-using SampleApi.Application.Services;
+using SampleApi.Application;
+using SampleApi.Infrastructure;
 using SampleApi.Infrastructure.Configurations;
-using SampleApi.Infrastructure.Repositories;
-using SampleApi.Infrastructure.Service;
-using SampleApi.Infrastructure.Services;
 using Scalar.AspNetCore;
-using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection("Database"));
-builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
-
-builder.Services.AddScoped<IUserRepository, UserRepository>();
-builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
-builder.Services.AddScoped<IActionTokenRepository, ActionTokenRepository>();
-builder.Services.AddScoped<ITokenService, TokenService>();
-builder.Services.AddScoped<IPasswordHasher, BcryptPasswordHasher>();
-builder.Services.AddScoped<IAuthService, AuthService>();
-builder.Services.AddScoped<IUserService, UserService>();
-builder.Services.AddScoped<IEmailSender, MailKitEmailSender>();
+builder.Services
+    .AddApplication()
+    .AddInfrastructure(builder.Configuration);
 
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
     ?? throw new InvalidOperationException("Jwt configuration section is missing.");
@@ -45,7 +33,6 @@ builder.Services
         };
     });
 
-builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 
