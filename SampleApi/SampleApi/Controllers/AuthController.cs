@@ -1,9 +1,9 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SampleApi.Application.DTOs;
 using SampleApi.Application.Interfaces.Services;
 using SampleApi.Contracts.Responses;
-using System.Security.Claims;
 
 namespace SampleApi.Api.Controllers;
 
@@ -20,7 +20,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
-    public async Task<IActionResult> Login(LoginRequestDto dto)
+    public async Task<ActionResult<ApiResponse<AuthTokensDto>>> Login(LoginRequestDto dto)
     {
         var result = await _authService.LoginAsync(dto);
         if (!result.Success || result.Data is null)
@@ -41,17 +41,34 @@ public class AuthController : ControllerBase
         });
     }
 
-    [AllowAnonymous]
     [HttpPost("forgot-password")]
-    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto dto, CancellationToken ct)
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiResponse<object?>>> ForgotPassword(
+        [FromBody] ForgotPasswordRequestDto dto,
+        CancellationToken ct)
     {
-        await _authService.RequestTemporaryPasswordAsync(dto, ct);
-        return Ok(new { message = "If the account exists, a temporary password has been sent to its email." });
+        var result = await _authService.RequestTemporaryPasswordAsync(dto, ct);
+        if (!result.Success)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Password Reset Failed",
+                Detail = result.Error
+            });
+        }
+
+        return Ok(new ApiResponse<object?>
+        {
+            Success = true,
+            Message = "If the account exists, a temporary password has been sent to its email.",
+            Data = null
+        });
     }
 
     [HttpPost("refresh")]
     [AllowAnonymous]
-    public async Task<IActionResult> Refresh(RefreshTokenRequestDto dto)
+    public async Task<ActionResult<ApiResponse<AuthTokensDto>>> Refresh(RefreshTokenRequestDto dto)
     {
         var result = await _authService.RefreshAsync(dto);
         if (!result.Success || result.Data is null)
@@ -74,7 +91,7 @@ public class AuthController : ControllerBase
 
     [HttpPost("logout")]
     [Authorize]
-    public async Task<IActionResult> Logout(RefreshTokenRequestDto dto)
+    public async Task<ActionResult<ApiResponse<bool>>> Logout(RefreshTokenRequestDto dto)
     {
         var result = await _authService.LogoutAsync(dto.RefreshToken);
         if (!result.Success)
@@ -97,11 +114,19 @@ public class AuthController : ControllerBase
 
     [HttpPost("action-tokens/issue")]
     [Authorize]
-    public async Task<IActionResult> IssueActionToken(IssueActionTokenRequestDto dto)
+    public async Task<ActionResult<ApiResponse<ActionTokenIssuedDto>>> IssueActionToken(
+        IssueActionTokenRequestDto dto)
     {
         var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(userIdValue, out var userId))
-            return Unauthorized();
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "Invalid Token",
+                Detail = "User identifier claim is missing or invalid."
+            });
+        }
 
         var result = await _authService.IssueActionTokenAsync(userId, dto);
         if (!result.Success || result.Data is null)
@@ -124,11 +149,19 @@ public class AuthController : ControllerBase
 
     [HttpPost("action-tokens/consume")]
     [Authorize]
-    public async Task<IActionResult> ConsumeActionToken(ConsumeActionTokenRequestDto dto)
+    public async Task<ActionResult<ApiResponse<bool>>> ConsumeActionToken(
+        ConsumeActionTokenRequestDto dto)
     {
         var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(userIdValue, out var userId))
-            return Unauthorized();
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "Invalid Token",
+                Detail = "User identifier claim is missing or invalid."
+            });
+        }
 
         var result = await _authService.ConsumeActionTokenAsync(userId, dto);
         if (!result.Success)

@@ -5,6 +5,8 @@ using SampleApi.Application.DTOs.Users;
 using SampleApi.Application.Interfaces.Services;
 using SampleApi.Contracts.Responses;
 
+namespace SampleApi.Api.Controllers;
+
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -19,10 +21,11 @@ public class UserController : ControllerBase
 
     [HttpPost]
     [Idempotency]
-    public async Task<IActionResult> Create(CreateUserDto dto)
+    public async Task<ActionResult<ApiResponse<int>>> Create(
+        CreateUserDto dto,
+        CancellationToken ct)
     {
-        var result = await _userService.CreateAsync(dto);
-
+        var result = await _userService.CreateAsync(dto, ct);
         if (!result.Success)
         {
             return BadRequest(new ProblemDetails
@@ -40,20 +43,16 @@ public class UserController : ControllerBase
             Data = result.Data
         };
 
-        return CreatedAtAction(
-            nameof(GetById),
-            new { id = result.Data },
-            response
-        );
+        return CreatedAtAction(nameof(GetById), new { id = result.Data }, response);
     }
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(
-    int id,
-    UpdateUserDto dto)
+    public async Task<ActionResult<ApiResponse<bool>>> Update(
+        int id,
+        UpdateUserDto dto,
+        CancellationToken ct)
     {
-        var result = await _userService.UpdateAsync(id, dto);
-
+        var result = await _userService.UpdateAsync(id, dto, ct);
         if (!result.Success)
         {
             return BadRequest(new ProblemDetails
@@ -64,21 +63,20 @@ public class UserController : ControllerBase
             });
         }
 
-        var response = new ApiResponse<bool>
+        return Ok(new ApiResponse<bool>
         {
             Success = true,
             Message = "User updated successfully.",
             Data = result.Data
-        };
-
-        return Ok(response);
+        });
     }
 
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<ActionResult<ApiResponse<bool>>> Delete(
+        int id,
+        CancellationToken ct)
     {
-        var result = await _userService.DeleteAsync(id);
-
+        var result = await _userService.DeleteAsync(id, ct);
         if (!result.Success)
         {
             return NotFound(new ProblemDetails
@@ -89,22 +87,21 @@ public class UserController : ControllerBase
             });
         }
 
-        var response = new ApiResponse<bool>
+        return Ok(new ApiResponse<bool>
         {
             Success = true,
             Message = "User deleted successfully.",
             Data = result.Data
-        };
-
-        return Ok(response);
+        });
     }
 
     [HttpGet("{id:int}")]
-    public async Task<IActionResult> GetById(int id)
+    public async Task<ActionResult<ApiResponse<UserDto>>> GetById(
+        int id,
+        CancellationToken ct)
     {
-        var result = await _userService.GetByIdAsync(id);
-
-        if (!result.Success)
+        var result = await _userService.GetByIdAsync(id, ct);
+        if (!result.Success || result.Data is null)
         {
             return NotFound(new ProblemDetails
             {
@@ -114,13 +111,11 @@ public class UserController : ControllerBase
             });
         }
 
-        var response = new ApiResponse<UserDto>
+        return Ok(new ApiResponse<UserDto>
         {
             Success = true,
             Message = "User retrieved successfully.",
             Data = result.Data
-        };
-
-        return Ok(response);
+        });
     }
 }
