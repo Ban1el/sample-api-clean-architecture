@@ -9,6 +9,8 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var isLocalOrDev = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Local");
+
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration);
@@ -31,9 +33,43 @@ builder.Services
             ValidateIssuerSigningKey = true,
             ValidIssuer = jwtOptions.Issuer,
             ValidAudience = jwtOptions.Audience,
-            IssuerSigningKey = new SymmetricSecurityKey(Convert.FromBase64String(jwtOptions.Key)),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Key)),
             ClockSkew = TimeSpan.FromSeconds(30)
         };
+
+        if (isLocalOrDev)
+        {
+            options.Events = new JwtBearerEvents
+            {
+                OnAuthenticationFailed = context =>
+                {
+                    var logger = context.HttpContext.RequestServices
+                        .GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("JwtBearer");
+
+                    logger.LogWarning(
+                        context.Exception,
+                        "JWT authentication failed: {ErrorType} - {Message}",
+                        context.Exception.GetType().Name,
+                        context.Exception.Message);
+
+                    return Task.CompletedTask;
+                },
+                OnChallenge = context =>
+                {
+                    var logger = context.HttpContext.RequestServices
+                        .GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("JwtBearer");
+
+                    logger.LogWarning(
+                        "JWT challenge: Error={Error}, Description={Description}",
+                        context.Error,
+                        context.ErrorDescription);
+
+                    return Task.CompletedTask;
+                }
+            };
+        }
     });
 
 builder.Services.AddAuthorization();
