@@ -1,9 +1,10 @@
-﻿using Dapper;
+﻿using System.Data;
+using Dapper;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using SampleApi.Application.Interfaces.Repositories;
 using SampleApi.Infrastructure.Configurations;
-using System.Data;
+using SampleApi.Infrastructure.Persistence;
 
 namespace SampleApi.Infrastructure.Repositories;
 
@@ -22,31 +23,33 @@ public class ActionTokenRepository : IActionTokenRepository
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.ExecuteAsync(
-            "[identity].[ActionToken_Insert]",
-            new
-            {
-                UserId = userId,
-                TokenHash = tokenHash,
-                Purpose = purpose,
-                ExpiresAt = expiresAt,
-                CreatedAt = createdAt
-            },
-            commandType: CommandType.StoredProcedure);
+            new CommandDefinition(
+                SqlProcs.Identity.ActionTokenInsert,
+                new
+                {
+                    UserId = userId,
+                    TokenHash = tokenHash,
+                    Purpose = purpose,
+                    ExpiresAt = expiresAt,
+                    CreatedAt = createdAt
+                },
+                commandType: CommandType.StoredProcedure));
     }
 
     public async Task<bool> ConsumeAsync(int userId, string tokenHash, string purpose, DateTimeOffset now)
     {
         await using var connection = new SqlConnection(_connectionString);
         var affectedRows = await connection.ExecuteScalarAsync<int>(
-            "[identity].[ActionToken_Consume]",
-            new
-            {
-                UserId = userId,
-                TokenHash = tokenHash,
-                Purpose = purpose,
-                Now = now
-            },
-            commandType: CommandType.StoredProcedure);
+            new CommandDefinition(
+                SqlProcs.Identity.ActionTokenConsume,
+                new
+                {
+                    UserId = userId,
+                    TokenHash = tokenHash,
+                    Purpose = purpose,
+                    Now = now
+                },
+                commandType: CommandType.StoredProcedure));
 
         return affectedRows > 0;
     }
